@@ -1,0 +1,134 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== TENANT ====================
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  users     User[]
+  apiKeys   ApiKey[]
+  auditLogs AuditLog[]
+  emailLogs EmailLog[]
+
+  @@map("tenants")
+}
+
+// ==================== USER ====================
+enum UserRole {
+  OWNER
+  MEMBER
+}
+
+model User {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  email     String
+  name      String
+  role      UserRole @default(MEMBER)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  apiKeys   ApiKey[] @relation("CreatedByUser")
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
+  @@map("users")
+}
+
+// ==================== API KEY ====================
+model ApiKey {
+  id             String    @id @default(uuid())
+  tenantId       String    @map("tenant_id")
+  keyHash        String    @map("key_hash")
+  keyPrefix      String    @map("key_prefix")
+  label          String    @default("default")
+  isActive       Boolean   @default(true) @map("is_active")
+  expiresAt      DateTime? @map("expires_at")
+  createdByUserId String   @map("created_by_user_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  tenant         Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy      User      @relation("CreatedByUser", fields: [createdByUserId], references: [id])
+
+  @@index([tenantId])
+  @@index([keyPrefix])
+  @@map("api_keys")
+}
+
+// ==================== AUDIT LOG ====================
+model AuditLog {
+  id            String   @id @default(uuid())
+  tenantId      String   @map("tenant_id")
+  userId        String?  @map("user_id")
+  action        String
+  resourceType  String   @map("resource_type")
+  resourceId    String?  @map("resource_id")
+  previousValue Json?    @map("previous_value")
+  newValue      Json?    @map("new_value")
+  apiKeyPrefix  String?  @map("api_key_prefix")
+  ipAddress     String?  @map("ip_address")
+  chainHash     String   @map("chain_hash")
+  previousHash  String?  @map("previous_hash")
+  sequence      Int      @map("sequence")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, sequence])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, action])
+  @@index([tenantId, resourceType])
+  @@index([tenantId, userId])
+  @@map("audit_logs")
+}
+
+// ==================== EMAIL LOG ====================
+enum EmailStatus {
+  QUEUED
+  SENT
+  FAILED
+  DEAD
+}
+
+model EmailLog {
+  id           String      @id @default(uuid())
+  tenantId     String      @map("tenant_id")
+  recipient    String
+  template     String
+  subject      String
+  status       EmailStatus @default(QUEUED)
+  attemptCount Int         @default(0) @map("attempt_count")
+  errorMessage String?     @map("error_message")
+  previewUrl   String?     @map("preview_url")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@map("email_logs")
+}
+
+// ==================== RATE LIMIT CONFIG ====================
+model RateLimitConfig {
+  id        String   @id @default(uuid())
+  endpoint  String
+  limit     Int
+  windowMs  Int      @map("window_ms")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([endpoint])
+  @@map("rate_limit_configs")
+}
